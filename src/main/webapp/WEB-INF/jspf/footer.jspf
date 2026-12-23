@@ -1,0 +1,9 @@
+</main>
+
+<footer class="site-footer">
+    <span>班级成绩管理系统 · Servlet + JSP + JDBC + MySQL</span>
+    <span>及格线：60 分</span>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,52 @@
+<%@ taglib prefix="c" uri="http://java.sun.com/jsp/jstl/core" %>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${empty pageTitle ? '班级成绩管理系统' : pageTitle} · 班级成绩管理系统</title>
+    <link rel="stylesheet" href="${pageContext.request.contextPath}/css/style.css">
+</head>
+<body>
+
+<c:set var="loginRole" value="${sessionScope.loginRole}"/>
+<nav class="navbar">
+    <div class="container">
+        <a class="brand" href="${pageContext.request.contextPath}/home">
+            <span class="logo">成</span>
+            <span>班级成绩管理<small>GRADE MANAGEMENT</small></span>
+        </a>
+        <div class="nav-links">
+            <a href="${pageContext.request.contextPath}/home" class="${activeNav == 'home' ? 'active' : ''}">首页</a>
+            <c:if test="${loginRole != 'STUDENT'}">
+                <a href="${pageContext.request.contextPath}/teacher" class="${activeNav == 'teacher' ? 'active' : ''}">教师录入</a>
+                <a href="${pageContext.request.contextPath}/stat" class="${activeNav == 'stat' ? 'active' : ''}">统计报表</a>
+                <a href="${pageContext.request.contextPath}/export" class="${activeNav == 'export' ? 'active' : ''}">导出</a>
+            </c:if>
+            <c:if test="${loginRole == 'TEACHER'}">
+                <a href="${pageContext.request.contextPath}/audit" class="${activeNav == 'audit' ? 'active' : ''}">操作日志</a>
+            </c:if>
+            <c:if test="${loginRole != 'TEACHER'}">
+                <a href="${pageContext.request.contextPath}/student" class="${activeNav == 'student' ? 'active' : ''}">
+                    ${loginRole == 'STUDENT' ? '我的成绩' : '学生查询'}
+                </a>
+            </c:if>
+        </div>
+        <div class="nav-user">
+            <c:choose>
+                <c:when test="${not empty sessionScope.loginUser}">
+                    <span class="user-chip">
+                        <b>${loginRole == 'TEACHER' ? '教师' : '学生'}</b>
+                        <span>${empty sessionScope.loginName ? sessionScope.loginUser : sessionScope.loginName}</span>
+                    </span>
+                    <a class="btn btn-outline btn-sm" href="${pageContext.request.contextPath}/logout">退出</a>
+                </c:when>
+                <c:otherwise>
+                    <a class="btn btn-primary btn-sm" href="${pageContext.request.contextPath}/login">登录</a>
+                </c:otherwise>
+            </c:choose>
+        </div>
+    </div>
+</nav>
+
+<main class="container">

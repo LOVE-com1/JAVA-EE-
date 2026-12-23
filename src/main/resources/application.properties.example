@@ -1,0 +1,28 @@
+# ============================================================
+# 配置模板：复制为 application.properties 后按自己环境修改
+#   Windows: copy src\main\resources\application.properties.example src\main\resources\application.properties
+# ============================================================
+
+# ---------- 数据库 ----------
+# 先执行 db/schema.sql 建库建表；密码换成你自己的 MySQL 密码
+db.url=jdbc:mysql://localhost:3306/grade_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8&useUnicode=true
+db.user=root
+db.password=你的数据库密码
+
+# ---------- 登录账号 ----------
+# 密码支持两种写法：
+#   1) 明文（仅课堂演示）：123456
+#   2) PBKDF2 哈希：pbkdf2$迭代次数$盐$哈希（推荐）
+#      生成方式：运行 com.grade.util.PasswordUtil 的 main 方法
+auth.teacher.username=teacher
+auth.teacher.password=123456
+
+# 学生账号：用户名就是学号（必须已存在于 score 表），全体学生共用一个密码
+auth.student.password=123456
+
+# 登录页是否显示演示账号
+auth.show.demo.hint=true
+
+# 连续登录失败锁定策略
+auth.login.max.fail=5
+auth.login.lock.minutes=5
