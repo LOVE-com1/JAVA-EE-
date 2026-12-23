@@ -1,0 +1,31 @@
+# ===== Maven 构建产物 =====
+target/
+*.war
+*.class
+
+# ===== IDEA 本地配置（保留 pom.xml 与运行配置，忽略个人工作区） =====
+.idea/workspace.xml
+.idea/shelf/
+.idea/tasks.xml
+.idea/usage.statistics.xml
+.idea/log/
+*.iml
+*.ipr
+*.iws
+
+# ===== 本地数据库配置与密钥（含密码，绝不能提交） =====
+src/main/resources/application.properties
+*.env
+*.jks
+*.p12
+
+# ===== 日志与临时文件 =====
+*.log
+logs/
+temp/
+*.tmp
+
+# ===== 系统文件 =====
+.DS_Store
+Thumbs.db
+desktop.ini
