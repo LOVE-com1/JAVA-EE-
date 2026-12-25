@@ -1,8 +1,8 @@
 package com.grade.servlet;
 
-import com.grade.dao.AuditDAO;
 import com.grade.dao.ScoreDAO;
 import com.grade.model.Score;
+import com.grade.service.AuditService;
 import com.grade.util.AuthUtil;
 import com.grade.util.CsrfUtil;
 import com.grade.util.Validation;
@@ -33,7 +33,7 @@ public class LoginServlet extends HttpServlet {
     private static final String LOCK_UNTIL = "loginLockUntil";
 
     private final ScoreDAO dao = new ScoreDAO();
-    private final AuditDAO auditDAO = new AuditDAO();
+    private final AuditService auditService = new AuditService();
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp)
@@ -85,7 +85,7 @@ public class LoginServlet extends HttpServlet {
         if (AuthUtil.isTeacherAccount(username)) {
             if (AuthUtil.checkTeacherPassword(password)) {
                 login(req, username, AuthUtil.ROLE_TEACHER, "教师", null);
-                auditDAO.record(username, AuthUtil.ROLE_TEACHER, "登录成功", "教师账号登录", ipOf(req));
+                auditService.record(username, AuthUtil.ROLE_TEACHER, "登录成功", "教师账号登录", ipOf(req));
                 resp.sendRedirect(req.getContextPath()
                         + ("".equals(redirect) ? "/teacher" : redirect));
                 return;
@@ -110,7 +110,7 @@ public class LoginServlet extends HttpServlet {
         List<Score> list = dao.findByStudentId(username);
         String name = list.isEmpty() ? username : list.get(0).getStudentName();
         login(req, username, AuthUtil.ROLE_STUDENT, name, username);
-        auditDAO.record(username, AuthUtil.ROLE_STUDENT, "登录成功", "学生 " + name + " 登录", ipOf(req));
+        auditService.record(username, AuthUtil.ROLE_STUDENT, "登录成功", "学生 " + name + " 登录", ipOf(req));
         resp.sendRedirect(req.getContextPath()
                 + ("".equals(redirect) ? "/student" : redirect));
     }
@@ -139,14 +139,14 @@ public class LoginServlet extends HttpServlet {
         int next = count == null ? 1 : count + 1;
         session.setAttribute(FAIL_COUNT, next);
 
-        auditDAO.record(username, role, "登录失败", "第 " + next + " 次密码校验未通过", ipOf(req));
+        auditService.record(username, role, "登录失败", "第 " + next + " 次密码校验未通过", ipOf(req));
 
         if (next >= AuthUtil.maxFailTimes()) {
             session.setAttribute(LOCK_UNTIL, System.currentTimeMillis() + AuthUtil.lockMinutes() * 60_000L);
             session.setAttribute(FAIL_COUNT, 0);
             req.setAttribute("error", "连续失败 " + next + " 次，账号已锁定 "
                     + AuthUtil.lockMinutes() + " 分钟，请稍后再试。");
-            auditDAO.record(username, role, "账号锁定", "连续失败 " + next + " 次", ipOf(req));
+            auditService.record(username, role, "账号锁定", "连续失败 " + next + " 次", ipOf(req));
         } else {
             req.setAttribute("error", message + "（还可以尝试 "
                     + (AuthUtil.maxFailTimes() - next) + " 次）");

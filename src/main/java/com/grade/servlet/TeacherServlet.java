@@ -1,8 +1,8 @@
 package com.grade.servlet;
 
-import com.grade.dao.AuditDAO;
 import com.grade.dao.ScoreDAO;
 import com.grade.model.Score;
+import com.grade.service.AuditService;
 import com.grade.util.AuthUtil;
 import com.grade.util.CsrfUtil;
 import com.grade.util.Validation;
@@ -21,13 +21,13 @@ import java.util.List;
  * 业务规则：
  *   - 同一学生同一科目只有一条记录，重复提交走 "INSERT ... ON DUPLICATE KEY UPDATE"（单语句原子操作）
  *   - 学号、姓名、科目、成绩先过 Validation 统一校验，错误提示直接回到页面
- *   - 录入与删除都写审计日志，成功/失败都留痕
+ *   - 录入与删除都写审计日志；日志写入由 AuditService 统一处理，本类不直接持有 AuditDAO
  */
 @WebServlet(name = "TeacherServlet", urlPatterns = "/teacher")
 public class TeacherServlet extends HttpServlet {
 
     private final ScoreDAO dao = new ScoreDAO();
-    private final AuditDAO auditDAO = new AuditDAO();
+    private final AuditService auditService = new AuditService();
 
     /** 渲染教师端页面：加载成绩列表、科目下拉、班级概览 */
     @Override
@@ -53,19 +53,18 @@ public class TeacherServlet extends HttpServlet {
 
         req.setCharacterEncoding("UTF-8");
         String action = req.getParameter("action");
-        String actor = String.valueOf(req.getSession().getAttribute(AuthUtil.SESSION_USER));
 
         if ("delete".equals(action)) {
-            delete(req, actor);
+            delete(req);
         } else {
-            save(req, actor);
+            save(req);
         }
         // 重定向回教师页面（PRG 模式，避免刷新导致重复提交）
         resp.sendRedirect(req.getContextPath() + "/teacher");
     }
 
     /** 删除一条成绩 */
-    private void delete(HttpServletRequest req, String actor) {
+    private void delete(HttpServletRequest req) {
         String rawId = req.getParameter("id");
         int id;
         try {
@@ -75,7 +74,7 @@ public class TeacherServlet extends HttpServlet {
             }
         } catch (NumberFormatException e) {
             flash(req, "danger", "删除失败：记录编号不正确。");
-            auditDAO.record(actor, AuthUtil.ROLE_TEACHER, "删除失败", "记录编号非法：" + rawId, ipOf(req));
+            auditService.record(req, "删除失败", "记录编号非法：" + rawId);
             return;
         }
 
@@ -89,22 +88,22 @@ public class TeacherServlet extends HttpServlet {
         }
         if (target == null) {
             flash(req, "danger", "删除失败：记录不存在或已被删除。");
-            auditDAO.record(actor, AuthUtil.ROLE_TEACHER, "删除失败", "记录不存在：id=" + id, ipOf(req));
+            auditService.record(req, "删除失败", "记录不存在：id=" + id);
             return;
         }
 
         if (dao.delete(id)) {
             String detail = target.getStudentName() + " · " + target.getSubject() + " · " + target.getScore() + " 分";
             flash(req, "success", "删除成功：" + detail);
-            auditDAO.record(actor, AuthUtil.ROLE_TEACHER, "删除成绩", detail, ipOf(req));
+            auditService.record(req, "删除成绩", detail);
         } else {
             flash(req, "danger", "删除失败，请检查数据库连接后重试。");
-            auditDAO.record(actor, AuthUtil.ROLE_TEACHER, "删除失败", "数据库执行未生效：id=" + id, ipOf(req));
+            auditService.record(req, "删除失败", "数据库执行未生效：id=" + id);
         }
     }
 
     /** 录入 / 更新成绩 */
-    private void save(HttpServletRequest req, String actor) {
+    private void save(HttpServletRequest req) {
         String studentId = trim(req.getParameter("studentId"));
         String studentName = trim(req.getParameter("studentName"));
         String subject = trim(req.getParameter("subject"));
@@ -122,7 +121,7 @@ public class TeacherServlet extends HttpServlet {
         }
         if (error != null) {
             flash(req, "danger", error);
-            auditDAO.record(actor, AuthUtil.ROLE_TEACHER, "录入失败", error, ipOf(req));
+            auditService.record(req, "录入失败", error);
             return;
         }
 
@@ -131,23 +130,15 @@ public class TeacherServlet extends HttpServlet {
         if (dao.saveOrUpdate(s)) {
             String detail = studentId + " " + studentName + " · " + subject + " · " + score;
             flash(req, "success", "成绩保存成功：" + detail);
-            auditDAO.record(actor, AuthUtil.ROLE_TEACHER, "保存成绩", detail, ipOf(req));
+            auditService.record(req, "保存成绩", detail);
         } else {
             flash(req, "danger", "保存失败，请检查数据库连接后重试。");
-            auditDAO.record(actor, AuthUtil.ROLE_TEACHER, "保存失败", studentId + " " + subject, ipOf(req));
+            auditService.record(req, "保存失败", studentId + " " + subject);
         }
     }
 
     private static String trim(String value) {
         return value == null ? "" : value.trim();
-    }
-
-    private static String ipOf(HttpServletRequest req) {
-        String forwarded = req.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.trim().isEmpty()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return req.getRemoteAddr();
     }
 
     /** 一次性提示消息：内容 + 类型（success / danger） */

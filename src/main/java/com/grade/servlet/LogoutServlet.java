@@ -1,6 +1,6 @@
 package com.grade.servlet;
 
-import com.grade.dao.AuditDAO;
+import com.grade.service.AuditService;
 import com.grade.util.AuthUtil;
 
 import javax.servlet.ServletException;
@@ -15,7 +15,7 @@ import java.io.IOException;
 @WebServlet(name = "LogoutServlet", urlPatterns = "/logout")
 public class LogoutServlet extends HttpServlet {
 
-    private final AuditDAO auditDAO = new AuditDAO();
+    private final AuditService auditService = new AuditService();
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp)
@@ -23,11 +23,8 @@ public class LogoutServlet extends HttpServlet {
         HttpSession session = req.getSession(false);
         if (session != null) {
             Object user = session.getAttribute(AuthUtil.SESSION_USER);
-            Object role = session.getAttribute(AuthUtil.SESSION_ROLE);
             if (user != null) {
-                auditDAO.record(String.valueOf(user),
-                        role == null ? "" : String.valueOf(role),
-                        "退出登录", "主动退出", ipOf(req));
+                auditService.record(req, "退出登录", "主动退出");
             }
             session.invalidate();
         }
@@ -38,13 +35,5 @@ public class LogoutServlet extends HttpServlet {
     protected void doPost(HttpServletRequest req, HttpServletResponse resp)
             throws ServletException, IOException {
         doGet(req, resp);
-    }
-
-    private static String ipOf(HttpServletRequest req) {
-        String forwarded = req.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.trim().isEmpty()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return req.getRemoteAddr();
     }
 }
