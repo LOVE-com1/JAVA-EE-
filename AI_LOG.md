@@ -29,13 +29,13 @@
 **条目 4｜导出样式对齐原文件**
 - 目的：导出文件字体颜色与原文件不一致，且不需要「录入时间」列。
 - 提示要点：全表黑色「等线」、表头只加粗不加底色、去掉录入时间。
-- 产出摘要：导出改为 6 列（学号/姓名/科目/成绩/等级/是否及格），统一黑色字体，CSV 同步调整。
+- 产出摘要：导出改为 6 列（学号/姓名/科目/成绩/等级/是否及格），统一黑色字体，CSV 同步调整。字体回退说明：`ExportServlet` 中字体名固定为「等线」，该字体在未安装等线的系统（如部分 Linux / 精简版 Windows）上，Excel 会自动回退到系统默认中文字体（如「宋体」「Microsoft YaHei」），不影响表格内容与排版；若需跨平台字体一致，可在打开导出文件后手动替换字体，或后续把字体名改为通用字体。
 - 采纳与修改：采纳；实测 `styles.xml` 字体名为「等线」、颜色 `indexed=8`（黑色）。
 
 **条目 5｜登录后才能使用相关功能**
 - 目的：首页到教师端、学生端加登录校验。
 - 提示要点：教师与学生两种身份、学生只能看本人、未登录跳登录页并回跳。
-- 产出摘要：新增 `LoginServlet`、`LogoutServlet`、`AuthFilter`、`AuthUtil`、`login.jsp`、`forbidden.jsp`；`header.jspf` 按角色显示导航。
+- 产出摘要：新增 `LoginServlet`、`LogoutServlet`、`AuthFilter`、`AuthUtil`、`login.jsp`、`forbidden.jsp`；`header.jspf` 按角色显示导航。登录校验实现要点：`LoginServlet` 先由 `AuthUtil.isTeacherAccount` 判定教师账号，通过则写入 `TEACHER` 角色；其余按学号到 `score` 表校验，存在则写入 `STUDENT` 角色及本人学号；`AuthFilter` 按 session 角色分流——`/teacher`、`/stat`、`/audit` 为教师专属，学生访问返回 403；`/student`、`/export` 虽登录即可进入，但后端强制取 session 中保存的本人学号，忽略地址栏传入的 `studentId`；未登录访问受保护路径 302 到 `/login?redirect=原地址`，登录成功后回跳。
 - 采纳与修改：采纳；本人补充「学生改地址栏无效」的后端强制逻辑，并实测 403。
 
 **条目 6｜首页与统计页内容重复**

@@ -1,5 +1,7 @@
 -- ============================================================
 -- 【已废弃】本脚本由 db/schema.sql 取代，仅作历史记录保留。
+-- 用途：早期版本的初始化脚本，用于创建 grade_db、score 表并插入 12 条示例成绩
+--       （供早期测试用例演示）；新环境请改用 db/schema.sql，不要执行本文件。
 -- 新环境请执行：mysql -u root -p --default-character-set=utf8mb4 < db/schema.sql
 -- 已有数据的老库请执行：mysql -u root -p grade_db < db/upgrade_v1.1.sql
 -- （旧脚本缺少唯一索引 uk_student_subject，新版「原子 upsert」依赖该索引）

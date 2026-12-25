@@ -2,6 +2,13 @@
 -- 升级脚本 v1.0 -> v1.1
 -- 适用场景：已经跑过旧版 sql/grade_db.sql、库中已有成绩数据，不能重建库时执行
 --
+-- 与 db/schema.sql 的差异（schema.sql 是新库一键建库，本脚本只做增量补齐）：
+--   1. schema.sql 在 score 表上直接建唯一索引 uk_student_subject；
+--      本脚本先去重（同人同科保留 id 最大一条），再补该唯一索引，避免重复数据导致建索引失败
+--   2. 补统计用索引 idx_subject / idx_score（schema.sql 建表时一并创建）
+--   3. schema.sql 在建表后直接创建 audit_log；本脚本为旧库新建 audit_log 操作日志表
+--   4. 本脚本不删除、不重建已有成绩数据；执行前建议先备份 grade_db
+--
 -- 内容：
 --   1. 给 score 补唯一索引 uk_student_subject（新版「原子 upsert」依赖它）
 --   2. 给 score 补 idx_subject / idx_score

@@ -32,6 +32,8 @@ mysql -u root -p --default-character-set=utf8mb4 < db/schema.sql
 mysql -u root -p --default-character-set=utf8mb4 grade_db < db/upgrade_v1.1.sql
 ```
 
+> 关于 `sql/grade_db.sql`：这是早期版本的初始化脚本（已废弃，仅作历史记录保留），内容为建库 + 成绩表 + 12 条示例成绩，**新环境不要再用它**；一键建库请执行上面的 `db/schema.sql`。
+
 ### 第 2 步：配置数据库连接
 
 ```bash
@@ -47,9 +49,11 @@ copy src\main\resources\application.properties.example src\main\resources\applic
 2. `File → Project Structure → Project`：SDK 选 17 或 21，Language Level 17；
 3. `Run → Edit Configurations → + → Tomcat Server → Local`：
    - Application server 选本机 Tomcat 9 目录；
-   - Deployment：`+ → Artifact → grade-management:war exploded`；
-   - Application context：`/grade-management`；
+   - 切到 **Deployment** 标签页：点 `+` → `Artifact` → 选择 `grade-management:war exploded`（若用打包方式，也可把 `target/grade-management.war` 添加到部署列表）；
+   - 回到 Server 标签，Application context 填 `/grade-management`；
 4. 运行，访问 `http://localhost:8080/grade-management/`。
+
+> 版本兼容性说明：本项目控制层使用 **Servlet 3.1 / `javax.servlet` 命名空间**，不依赖 Tomcat 9 的私有扩展 API；必须运行在 Tomcat 9.x（`javax.servlet` 体系）。Tomcat 10/11 已切换为 `jakarta.servlet` 命名空间，直接部署会出现 `NoClassDefFoundError: javax/servlet/http/HttpServlet`，不能兼容；JDK 要求 17 或 21。
 
 命令行等价方式：`mvn clean package`，把 `target/grade-management.war` 丢进 Tomcat 的 `webapps/`。
 
@@ -73,6 +77,8 @@ grade-management-javaee
 ├── db/                             # 数据库脚本（一键建库）
 │   ├── schema.sql                  # 建库 + 建表 + 索引 + 初始化数据
 │   └── upgrade_v1.1.sql            # 旧库升级：补唯一索引 + 建 audit_log
+├── sql/
+│   └── grade_db.sql                # 早期废弃初始化脚本（历史记录，新环境勿用）
 ├── docs/
 │   ├── 需求/需求规格说明书.md        # 用例图、用例描述、功能/非功能清单、验收标准（v0.2 定稿）
 │   ├── 设计/架构设计说明书.md        # 分层图、模块图、部署图、ADR、非功能措施
