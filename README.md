@@ -24,7 +24,7 @@
 mysql -u root -p --default-character-set=utf8mb4 < db/schema.sql
 ```
 
-脚本会创建 `grade_db`、`score` 表（含唯一索引与统计索引）、`audit_log` 表，并插入 4 名学生 12 条示例成绩。
+脚本会创建 `grade_db`、`score` 表（含唯一索引与统计索引）、`audit_log` 表，并插入 22 名学生 4 门科目共 88 条示例成绩（五档分数齐全，固定种子可复现）。
 
 已经跑过旧版脚本、库里有数据不想重建的，执行升级脚本：
 
@@ -87,6 +87,7 @@ grade-management-javaee
 │   ├── 测试/测试用例集.md           # 功能/异常/安全用例与预期结果
 │   ├── 测试/测试报告.md             # 实际执行结果与结论
 │   ├── 测试/缺陷登记与回归记录.md    # 缺陷单与回归结论
+│   ├── 演示/操作指引.md             # 中期演示步骤、异常案例与故障排查
 │   ├── 安全自查表.md                # 逐项自查（注入、越权、CSRF、密码存储…）
 │   ├── 部署说明.md                  # 环境准备、部署步骤、常见故障
 │   ├── 工程总结报告.md              # 目标达成、问题与解决、改进方向
@@ -104,7 +105,8 @@ grade-management-javaee
     │   ├── filter/EncodingFilter.java      # UTF-8 编码
     │   ├── filter/AuthFilter.java          # 登录校验 + 角色权限
     │   ├── filter/CsrfFilter.java          # 所有 POST 的 CSRF 校验
-    │   ├── dao/ScoreDAO.java               # 全部成绩 SQL（CRUD + 统计 + 原子 upsert）
+    │   ├── service/AuditService.java       # 审计日志服务层（解耦 Servlet 与 DAO）
+    │   ├── dao/ScoreDAO.java               # 全部成绩 SQL（CRUD + 统计 + 原子 upsert + 分页）
     │   ├── dao/AuditDAO.java               # 操作日志写入与查询
     │   └── servlet/                       # Home/Login/Logout/Teacher/Student/Stat/Export/Audit
     ├── resources/application.properties(.example)
@@ -121,7 +123,7 @@ grade-management-javaee
 - **教师录入 `/teacher`**（教师）：录入 / 更新 / 删除成绩；同一学生同一科目重复提交自动覆盖；按学号、姓名、科目检索，按成绩或时间排序。
 - **学生查询 `/student`**：个人平均分、及格率、最高 / 薄弱科目、与班级同科平均的差值；学生账号登录后锁定本人学号。
 - **统计报表 `/stat`**（教师）：报表摘要、五档分数段分布、学生排名前 8、各科平均分与及格率，可打印 A4。
-- **导出 `/export`**：POI 生成 `.xlsx`，六列（学号 / 姓名 / 科目 / 成绩 / 等级 / 是否及格，不含录入时间），统一黑色「等线」，冻结表头 + 自动筛选；导出全班时附班级平均分与及格率。学生只能导出本人。`?format=csv` 可导出 UTF-8 CSV。
+- **导出 `/export`**：POI 生成 `.xlsx`，六列（学号 / 姓名 / 科目 / 成绩 / 等级 / 是否及格，不含录入时间），统一黑色「等线」，冻结表头 + 自动筛选；导出全班时附班级平均分与及格率。成绩按页分批读取、边读边写出（`pageSize` 默认 500），避免大结果集一次性加载。学生只能导出本人。`?format=csv` 可导出 UTF-8 CSV。
 - **操作日志 `/audit`**（教师）：登录成功 / 失败 / 锁定、保存、删除、导出的记录，含账号、角色、详情、IP、时间。
 
 ## 五、安全与健壮性措施
