@@ -1,8 +1,8 @@
 package com.grade.servlet;
 
-import com.grade.dao.AuditDAO;
 import com.grade.dao.ScoreDAO;
 import com.grade.model.Score;
+import com.grade.service.AuditService;
 import com.grade.util.AuthUtil;
 import com.grade.util.Validation;
 import org.apache.poi.ss.usermodel.BorderStyle;
@@ -33,17 +33,25 @@ import java.util.List;
  *   /export                    导出全部成绩（Excel .xlsx）
  *   /export?studentId=2024001  导出某个学生的成绩单（Excel .xlsx）
  *   /export?format=csv         仍可导出 CSV（UTF-8 带 BOM，Excel 可打开）
+ *   /export?pageSize=500       可选：分批读取的每页条数，默认 500
  *
  * 导出内容只包含 学号、姓名、科目、成绩、等级、是否及格 六列（成绩单不需要录入时间）。
  * 全表统一使用「等线」黑色字体（与原成绩文件一致），表头仅加粗，不做彩色填充。
+ *
+ * 大结果集处理：
+ *   - 成绩按页分批从数据库读取（LIMIT/OFFSET），不在内存中持有全表 List；
+ *   - Excel / CSV 边读边写出，单批处理完即释放，避免班级人数上千时一次性加载导致 OOM；
+ *   - 汇总指标（平均分、及格率）由数据库聚合 SQL 直接计算，不遍历全表。
  */
 @WebServlet(name = "ExportServlet", urlPatterns = "/export")
 public class ExportServlet extends HttpServlet {
 
     private final ScoreDAO dao = new ScoreDAO();
-    private final AuditDAO auditDAO = new AuditDAO();
+    private final AuditService auditService = new AuditService();
 
     private static final String FONT_NAME = "等线";
+    /** 默认每批读取 / 写出的条数 */
+    private static final int DEFAULT_PAGE_SIZE = 500;
 
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp)
@@ -67,42 +75,40 @@ public class ExportServlet extends HttpServlet {
             }
         }
 
-        List<Score> list = studentId.isEmpty()
-                ? dao.findAll()
-                : dao.findByStudentId(studentId);
+        int pageSize = parsePageSize(req.getParameter("pageSize"));
+        boolean wholeClass = studentId.isEmpty();
+
+        // 审计：谁导出了什么范围的成绩（条数在写出完成后回填）
+        auditService.record(req, "导出成绩",
+                (wholeClass ? "导出全班成绩" : "导出本人/指定学号 " + studentId) + "（分批读取，每页 " + pageSize + " 条）");
 
         String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmm"));
-        String baseName = studentId.isEmpty() ? "grades_all_" : "grades_" + studentId + "_";
-
-        // 审计：谁导出了什么范围的成绩
-        Object actor = req.getSession().getAttribute(AuthUtil.SESSION_USER);
-        Object role = req.getSession().getAttribute(AuthUtil.SESSION_ROLE);
-        auditDAO.record(actor == null ? "匿名" : String.valueOf(actor),
-                role == null ? "" : String.valueOf(role),
-                "导出成绩",
-                (studentId.isEmpty() ? "导出全班成绩" : "导出本人/指定学号 " + studentId)
-                        + "，共 " + list.size() + " 条",
-                ipOf(req));
+        String baseName = wholeClass ? "grades_all_" : "grades_" + studentId + "_";
 
         if ("csv".equalsIgnoreCase(req.getParameter("format"))) {
-            writeCsv(resp, list, baseName + stamp + ".csv");
+            writeCsv(resp, studentId, wholeClass, pageSize, baseName + stamp + ".csv");
         } else {
-            writeExcel(resp, list, baseName + stamp + ".xlsx", studentId.isEmpty(), studentId);
+            writeExcel(resp, studentId, wholeClass, pageSize, baseName + stamp + ".xlsx");
         }
     }
 
-    private static String ipOf(HttpServletRequest req) {
-        String forwarded = req.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.trim().isEmpty()) {
-            return forwarded.split(",")[0].trim();
+    private static int parsePageSize(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return DEFAULT_PAGE_SIZE;
         }
-        return req.getRemoteAddr();
+        try {
+            int v = Integer.parseInt(raw.trim());
+            if (v < 1) return DEFAULT_PAGE_SIZE;
+            return Math.min(v, 2000);
+        } catch (NumberFormatException e) {
+            return DEFAULT_PAGE_SIZE;
+        }
     }
 
     // ============================ Excel ============================
 
-    private void writeExcel(HttpServletResponse resp, List<Score> list, String fileName,
-                            boolean wholeClass, String studentId) throws IOException {
+    private void writeExcel(HttpServletResponse resp, String studentId, boolean wholeClass,
+                            int pageSize, String fileName) throws IOException {
 
         // 直接设置 Content-Type，避免容器给二进制响应追加 charset
         resp.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -125,22 +131,9 @@ public class ExportServlet extends HttpServlet {
             titleCell.setCellStyle(styles.title);
             sheet.addMergedRegion(new CellRangeAddress(0, 0, 0, lastCol));
 
-            // 副标题：导出时间 / 记录数 / 学号
-            Row subRow = sheet.createRow(1);
-            String sub = "导出时间：" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-                    + "    共 " + list.size() + " 条记录";
-            if (!studentId.isEmpty()) {
-                sub = "学号：" + studentId + (list.isEmpty() ? "" : "    姓名：" + list.get(0).getStudentName())
-                        + "    " + sub;
-            }
-            Cell subCell = subRow.createCell(0);
-            subCell.setCellValue(sub);
-            subCell.setCellStyle(styles.subtitle);
-            sheet.addMergedRegion(new CellRangeAddress(1, 1, 0, lastCol));
-
             // 表头
             String[] headers = {"学号", "姓名", "科目", "成绩", "等级", "是否及格"};
-            Row headRow = sheet.createRow(3);
+            Row headRow = sheet.createRow(2);
             headRow.setHeightInPoints(24);
             for (int i = 0; i < headers.length; i++) {
                 Cell cell = headRow.createCell(i);
@@ -148,39 +141,54 @@ public class ExportServlet extends HttpServlet {
                 cell.setCellStyle(styles.header);
             }
 
-            // 数据
-            int r = 4;
-            for (Score s : list) {
-                double v = s.getScore() == null ? 0 : s.getScore();
-                Row row = sheet.createRow(r++);
-                putText(row, 0, s.getStudentId(), styles.body);
-                putText(row, 1, s.getStudentName(), styles.body);
-                putText(row, 2, s.getSubject(), styles.body);
+            // 分批读取并逐批写出，避免一次性加载全表
+            int rowIndex = 3;
+            long total = 0;
+            int offset = 0;
+            List<Score> batch;
+            while (!(batch = nextBatch(studentId, wholeClass, offset, pageSize)).isEmpty()) {
+                for (Score s : batch) {
+                    double v = s.getScore() == null ? 0 : s.getScore();
+                    Row row = sheet.createRow(rowIndex++);
+                    putText(row, 0, s.getStudentId(), styles.body);
+                    putText(row, 1, s.getStudentName(), styles.body);
+                    putText(row, 2, s.getSubject(), styles.body);
 
-                Cell scoreCell = row.createCell(3);
-                scoreCell.setCellValue(v);
-                scoreCell.setCellStyle(styles.score);
+                    Cell scoreCell = row.createCell(3);
+                    scoreCell.setCellValue(v);
+                    scoreCell.setCellStyle(styles.score);
 
-                putText(row, 4, levelOf(v), styles.body);
-                putText(row, 5, v >= 60 ? "及格" : "不及格", styles.body);
+                    putText(row, 4, levelOf(v), styles.body);
+                    putText(row, 5, v >= 60 ? "及格" : "不及格", styles.body);
+                }
+                total += batch.size();
+                offset += batch.size();
             }
 
-            int firstDataRow = 4;
-            int lastDataRow = r - 1;
+            // 副标题：导出时间 / 记录数 / 学号（数据写出后回填条数）
+            Row subRow = sheet.createRow(1);
+            String sub = "导出时间：" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                    + "    共 " + total + " 条记录";
+            if (!wholeClass) {
+                sub = "学号：" + studentId + "    " + sub;
+            }
+            Cell subCell = subRow.createCell(0);
+            subCell.setCellValue(sub);
+            subCell.setCellStyle(styles.subtitle);
+            sheet.addMergedRegion(new CellRangeAddress(1, 1, 0, lastCol));
 
-            // 班级汇总（仅导出全部成绩时）
-            if (wholeClass && !list.isEmpty()) {
-                r++;
+            // 班级汇总（仅导出全部成绩时）：聚合指标走 SQL，不遍历全表
+            if (wholeClass && total > 0) {
                 double avg = dao.classAverage();
                 double passRate = dao.classPassRate();
-                Row avgRow = sheet.createRow(r++);
+                Row avgRow = sheet.createRow(rowIndex++);
                 putText(avgRow, 0, "班级平均分", styles.summaryLabel);
                 Cell avgCell = avgRow.createCell(1);
                 avgCell.setCellValue(avg);
                 avgCell.setCellStyle(styles.summaryScore);
                 sheet.addMergedRegion(new CellRangeAddress(avgRow.getRowNum(), avgRow.getRowNum(), 1, 2));
 
-                Row passRow = sheet.createRow(r++);
+                Row passRow = sheet.createRow(rowIndex++);
                 putText(passRow, 0, "班级及格率", styles.summaryLabel);
                 Cell passCell = passRow.createCell(1);
                 passCell.setCellValue(passRate / 100.0);
@@ -189,9 +197,11 @@ public class ExportServlet extends HttpServlet {
             }
 
             // 冻结表头、筛选、列宽、打印设置
-            sheet.createFreezePane(0, 4);
+            int firstDataRow = 3;
+            int lastDataRow = rowIndex - 1;
+            sheet.createFreezePane(0, 3);
             if (lastDataRow >= firstDataRow) {
-                sheet.setAutoFilter(new CellRangeAddress(3, lastDataRow, 0, lastCol));
+                sheet.setAutoFilter(new CellRangeAddress(2, lastDataRow, 0, lastCol));
             }
             int[] widths = {14, 12, 12, 10, 10, 12};
             for (int i = 0; i < widths.length; i++) {
@@ -204,6 +214,11 @@ public class ExportServlet extends HttpServlet {
 
             wb.write(resp.getOutputStream());
         }
+    }
+
+    /** 取下一批成绩；空列表表示已读完 */
+    private List<Score> nextBatch(String studentId, boolean wholeClass, int offset, int pageSize) {
+        return wholeClass ? dao.findPage(offset, pageSize) : dao.findPageByStudentId(studentId, offset, pageSize);
     }
 
     /** Excel 单元格样式集合：全表统一使用「等线」字体 */
@@ -295,7 +310,8 @@ public class ExportServlet extends HttpServlet {
 
     // ============================ CSV ============================
 
-    private void writeCsv(HttpServletResponse resp, List<Score> list, String fileName) throws IOException {
+    private void writeCsv(HttpServletResponse resp, String studentId, boolean wholeClass,
+                          int pageSize, String fileName) throws IOException {
         resp.setCharacterEncoding("UTF-8");
         resp.setContentType("text/csv;charset=UTF-8");
         resp.setHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
@@ -304,15 +320,20 @@ public class ExportServlet extends HttpServlet {
             // BOM：让 Excel 识别 UTF-8
             out.write('\uFEFF');
             out.println("学号,姓名,科目,成绩,等级,是否及格");
-            for (Score s : list) {
-                double v = s.getScore() == null ? 0 : s.getScore();
-                out.println(String.join(",",
-                        csv(s.getStudentId()),
-                        csv(s.getStudentName()),
-                        csv(s.getSubject()),
-                        String.format("%.1f", v),
-                        csv(levelOf(v)),
-                        v >= 60 ? "及格" : "不及格"));
+            int offset = 0;
+            List<Score> batch;
+            while (!(batch = nextBatch(studentId, wholeClass, offset, pageSize)).isEmpty()) {
+                for (Score s : batch) {
+                    double v = s.getScore() == null ? 0 : s.getScore();
+                    out.println(String.join(",",
+                            csv(s.getStudentId()),
+                            csv(s.getStudentName()),
+                            csv(s.getSubject()),
+                            String.format("%.1f", v),
+                            csv(levelOf(v)),
+                            v >= 60 ? "及格" : "不及格"));
+                }
+                offset += batch.size();
             }
         }
     }

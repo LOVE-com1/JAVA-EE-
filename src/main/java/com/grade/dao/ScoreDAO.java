@@ -70,6 +70,60 @@ public class ScoreDAO {
         return list;
     }
 
+    /**
+     * 分页查询全部成绩（导出分批读取用，避免大结果集一次性加载到内存）。
+     *
+     * @param offset 跳过的条数（LIMIT 偏移）
+     * @param limit  每页条数
+     */
+    public List<Score> findPage(int offset, int limit) {
+        List<Score> list = new ArrayList<>();
+        String sql = "SELECT * FROM score ORDER BY id LIMIT ? OFFSET ?";
+        Connection conn = null;
+        PreparedStatement ps = null;
+        ResultSet rs = null;
+        try {
+            conn = DBUtil.getConnection();
+            ps = conn.prepareStatement(sql);
+            ps.setInt(1, limit);
+            ps.setInt(2, offset);
+            rs = ps.executeQuery();
+            while (rs.next()) {
+                list.add(mapRow(rs));
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        } finally {
+            DBUtil.close(rs, ps, conn);
+        }
+        return list;
+    }
+
+    /** 按学号分页查询（学生成绩单导出同样分批读取） */
+    public List<Score> findPageByStudentId(String studentId, int offset, int limit) {
+        List<Score> list = new ArrayList<>();
+        String sql = "SELECT * FROM score WHERE student_id=? ORDER BY subject LIMIT ? OFFSET ?";
+        Connection conn = null;
+        PreparedStatement ps = null;
+        ResultSet rs = null;
+        try {
+            conn = DBUtil.getConnection();
+            ps = conn.prepareStatement(sql);
+            ps.setString(1, studentId);
+            ps.setInt(2, limit);
+            ps.setInt(3, offset);
+            rs = ps.executeQuery();
+            while (rs.next()) {
+                list.add(mapRow(rs));
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        } finally {
+            DBUtil.close(rs, ps, conn);
+        }
+        return list;
+    }
+
     /** 按学号查询（学生端） */
     public List<Score> findByStudentId(String studentId) {
         List<Score> list = new ArrayList<>();
